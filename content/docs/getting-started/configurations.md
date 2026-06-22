@@ -187,7 +187,6 @@ lsn_lag_threshold = 100
 [relayer_config.blob_edge.blobstore]
 bucket_url = "s3://my-bucket?region=us-east-1"
 prefix = "unisondb/prod"
-cache_dir = "/tmp/unisondb/blob-cache"
 refresh_interval = "1s"
 
 [log_config]
@@ -623,7 +622,7 @@ base_prefix = "unisondb/prod"
 #### `flush_interval`
 - **Type**: String (duration)
 - **Default**: Uses streamer defaults
-- **Description**: Flush cadence for publishing committed WAL into blob-backed `isledb`
+- **Description**: Flush cadence for publishing committed WAL into object storage
 
 #### `namespaces`
 - **Type**: Map of namespace name to config
@@ -633,7 +632,7 @@ base_prefix = "unisondb/prod"
 #### `bucket_url`
 - **Type**: String
 - **Description**: Object storage URL for the namespace store
-- **Examples**: `s3://bucket?region=us-east-1`, `azblob://container`, `file:///data`
+- **Examples**: `s3://bucket?region=us-east-1`, `gcs://bucket`, `azblob://container`
 
 #### `base_prefix`
 - **Type**: String
@@ -671,7 +670,6 @@ lsn_lag_threshold = 100
 [relayer_config.blob_edge.blobstore]
 bucket_url = "s3://my-bucket?region=us-east-1"
 prefix = "unisondb/prod"
-cache_dir = "/tmp/unisondb/blob-cache"
 refresh_interval = "1s"
 ```
 
@@ -702,7 +700,6 @@ refresh_interval = "1s"
 #### Blob store fields
 - `blobstore.bucket_url`: Object storage URL for the upstream namespace store
 - `blobstore.prefix`: Base prefix within the bucket/container; the namespace is appended automatically
-- `blobstore.cache_dir`: Local SST cache directory
 - `blobstore.refresh_interval`: Poll interval for checking newly committed WAL in object storage
 
 ---

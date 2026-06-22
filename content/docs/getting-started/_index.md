@@ -322,7 +322,6 @@ allow_insecure = false
 # [relayer_config.edge_blob.blobstore]
 # bucket_url = "s3://my-bucket?region=us-east-1"
 # prefix = "unisondb/prod"
-# cache_dir = "/tmp/unisondb/blob-cache"
 # refresh_interval = "1s"
 
 ## ZeroMQ notifications (optional)

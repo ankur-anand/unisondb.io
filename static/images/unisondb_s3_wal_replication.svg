@@ -1,0 +1,125 @@
+<svg width="1280" height="560" viewBox="0 0 1280 560" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">UnisonDB object storage WAL replication flow</title>
+  <desc id="desc">A writable UnisonDB node seals WAL records into immutable segment files, commits catalog metadata in object storage, and replicas replay missing LSN ranges directly from object storage.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#12324A"/>
+    </marker>
+    <marker id="arrow-soft" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6B8297"/>
+    </marker>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="18" flood-color="#20384F" flood-opacity="0.10"/>
+    </filter>
+    <linearGradient id="bg" x1="0" y1="0" x2="1280" y2="560" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8FBFF"/>
+      <stop offset="1" stop-color="#F5FAF8"/>
+    </linearGradient>
+    <linearGradient id="store" x1="470" y1="112" x2="810" y2="440" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F3F8FF"/>
+    </linearGradient>
+    <style>
+      .title { font: 800 23px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #0F2334; }
+      .section { font: 800 18px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #0F2334; }
+      .label { font: 700 15px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #13293D; }
+      .body { font: 600 13px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #49657E; }
+      .tiny { font: 700 12px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #49657E; }
+      .mono { font: 700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #29465F; }
+      .muted { font: 600 12px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #71869A; }
+      .card { rx: 24; filter: url(#shadow); }
+      .pill { rx: 14; }
+      .tag { rx: 13; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="560" rx="30" fill="url(#bg)"/>
+  <rect x="22" y="22" width="1236" height="516" rx="26" fill="#FFFFFF" stroke="#DCE8F1"/>
+
+  <text class="title" x="70" y="66">WAL history is published once. Replicas replay independently.</text>
+  <text class="body" x="70" y="94">Segment bytes can exist before visibility. The catalog commit is the replay boundary.</text>
+
+  <!-- Writer -->
+  <rect class="card" x="70" y="150" width="270" height="268" fill="#FFF8EE" stroke="#F3C17B"/>
+  <text class="section" x="104" y="190">Writable node</text>
+  <text class="body" x="104" y="214">owns the local WAL</text>
+
+  <rect class="pill" x="104" y="244" width="202" height="48" fill="#FFFFFF" stroke="#F2D8B4"/>
+  <text class="label" x="124" y="273">local WAL</text>
+  <text class="mono" x="232" y="273">LSN 1..N</text>
+
+  <rect class="pill" x="104" y="314" width="202" height="48" fill="#FFFFFF" stroke="#F2D8B4"/>
+  <text class="label" x="124" y="343">seal range</text>
+  <text class="mono" x="226" y="343">5001..7000</text>
+
+  <rect class="pill" x="104" y="384" width="202" height="48" fill="#FFFFFF" stroke="#F2D8B4"/>
+  <text class="label" x="124" y="413">publish once</text>
+
+  <!-- Object store -->
+  <rect class="card" x="480" y="128" width="340" height="318" fill="url(#store)" stroke="#CFE0EF"/>
+  <text class="section" x="518" y="168">Object storage</text>
+  <text class="body" x="518" y="192">S3, MinIO, GCS, Azure Blob</text>
+
+  <rect class="pill" x="518" y="224" width="264" height="56" fill="#FFF7ED" stroke="#FDBA74"/>
+  <text class="label" x="540" y="249">segments/</text>
+  <text class="body" x="540" y="267">immutable WAL segment files</text>
+
+  <rect class="pill" x="518" y="300" width="264" height="56" fill="#EFF6FF" stroke="#93C5FD"/>
+  <text class="label" x="540" y="325">catalog/</text>
+  <text class="body" x="540" y="343">visible LSN ranges</text>
+
+  <rect class="pill" x="518" y="376" width="264" height="56" fill="#ECFDF5" stroke="#6EE7B7"/>
+  <text class="label" x="540" y="401">head</text>
+  <text class="body" x="540" y="419">latest published LSN</text>
+
+  <rect x="518" y="466" width="264" height="34" rx="17" fill="#F8FAFC" stroke="#D8E4EE"/>
+  <text class="tiny" x="650" y="488" text-anchor="middle">catalog commit = visibility</text>
+
+  <!-- Replicas -->
+  <rect class="card" x="960" y="150" width="250" height="268" fill="#F1FBF7" stroke="#91E7C5"/>
+  <text class="section" x="994" y="190">Replicas</text>
+  <text class="body" x="994" y="214">pull missing WAL ranges</text>
+
+  <rect class="pill" x="994" y="244" width="182" height="48" fill="#FFFFFF" stroke="#BFEFDC"/>
+  <text class="label" x="1016" y="273">Replica A</text>
+  <text class="mono" x="1112" y="273">7000</text>
+
+  <rect class="pill" x="994" y="314" width="182" height="48" fill="#FFFFFF" stroke="#BFEFDC"/>
+  <text class="label" x="1016" y="343">Replica B</text>
+  <text class="mono" x="1112" y="343">5000</text>
+
+  <rect class="pill" x="994" y="384" width="182" height="48" fill="#FFFFFF" stroke="#BFEFDC"/>
+  <text class="label" x="1016" y="413">Replica N</text>
+  <text class="mono" x="1112" y="413">12000</text>
+
+  <!-- Publish arrows and labels -->
+  <rect class="tag" x="365" y="232" width="94" height="26" fill="#F8FAFC" stroke="#D8E4EE"/>
+  <text class="tiny" x="412" y="249" text-anchor="middle">1 upload</text>
+  <path d="M340 268 C386 268 421 262 470 252" stroke="#12324A" stroke-width="3.6" fill="none" marker-end="url(#arrow)"/>
+
+  <rect class="tag" x="360" y="344" width="104" height="26" fill="#F8FAFC" stroke="#D8E4EE"/>
+  <text class="tiny" x="412" y="361" text-anchor="middle">2 commit</text>
+  <path d="M340 338 C386 338 421 334 470 328" stroke="#12324A" stroke-width="3.6" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- Replay arrows and labels -->
+  <rect class="tag" x="842" y="232" width="96" height="26" fill="#F8FAFC" stroke="#D8E4EE"/>
+  <text class="tiny" x="890" y="249" text-anchor="middle">range read</text>
+  <path d="M830 268 C875 268 903 268 950 268" stroke="#12324A" stroke-width="3.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M830 338 C875 338 903 338 950 338" stroke="#12324A" stroke-width="3.6" fill="none" marker-end="url(#arrow)"/>
+  <path d="M830 408 C875 408 903 408 950 408" stroke="#12324A" stroke-width="3.6" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- Poll indicator -->
+  <path d="M950 216 C910 198 874 198 834 216" stroke="#6B8297" stroke-width="2.5" stroke-dasharray="7 7" fill="none" marker-end="url(#arrow-soft)"/>
+  <rect class="tag" x="858" y="184" width="76" height="24" fill="#FFFFFF" stroke="#D8E4EE"/>
+  <text class="muted" x="896" y="200" text-anchor="middle">poll catalog</text>
+
+  <!-- Footer notes -->
+  <rect x="70" y="462" width="270" height="58" rx="18" fill="#F8FAFC" stroke="#D8E4EE"/>
+  <text class="tiny" x="104" y="486">writer is not a replay server</text>
+  <text class="muted" x="104" y="507">it publishes durable WAL history once</text>
+
+  <rect x="960" y="462" width="250" height="58" rx="18" fill="#F8FAFC" stroke="#D8E4EE"/>
+  <text class="tiny" x="994" y="486">replicas recover by LSN</text>
+  <text class="muted" x="994" y="507">each reads at its own speed</text>
+</svg>
