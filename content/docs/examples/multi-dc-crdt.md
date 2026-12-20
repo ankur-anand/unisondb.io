@@ -82,14 +82,14 @@ Our demo system consists of three UnisonDB nodes:
 ### Prerequisites
 
 ```bash
-# Ensure you have Go 1.21+ and CGO enabled
+# Ensure you have Go 1.25.2+ and CGO enabled
 go version
-# go version go1.21.0 or higher
+# go version go1.25.2 or higher
 ```
 
 ### Step 1: Build UnisonDB
 
-This needs Zero MQ Installed Make Sure You've have it Installed.
+This build needs ZeroMQ installed.
 [Install ZeroMQ dependency ](https://zeromq.org/download/)
 
 ```bash 
@@ -97,7 +97,7 @@ This needs Zero MQ Installed Make Sure You've have it Installed.
 git clone https://github.com/ankur-anand/unisondb.git
 cd unisondb
 
-# Build the binary (CGO required for RocksDB)
+# Build the binary (CGO required for LMDB and ZeroMQ)
 CGO_ENABLED=1 go build -tags zeromq ./cmd/unisondb
 ```
 

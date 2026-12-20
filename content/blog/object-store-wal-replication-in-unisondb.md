@@ -3,7 +3,7 @@ title: "Object Storage WAL Replication in UnisonDB"
 date: 2026-03-29
 description: "Learn how UnisonDB publishes WAL history to S3, MinIO, GCS, and Azure Blob so replicas can replay missing LSN ranges without live writer streams."
 summary: "UnisonDB adds object-storage WAL replication for edge and multi-region replicas. Writers publish immutable WAL segments once, while replicas catch up from cataloged LSN ranges."
-keywords: ["UnisonDB", "Go", "Golang", "Write-Ahead Log", "WAL", "WAL Replication", "Database Replication", "Object Storage", "Object Storage Replication", "S3", "MinIO", "GCS", "Azure Blob", "Edge Database", "Raft", "Segment Files"]
+keywords: ["UnisonDB", "Go", "Golang", "Write-Ahead Log", "WAL", "WAL Replication", "Database Replication", "Object Storage", "Object Storage Replication", "S3", "MinIO", "GCS", "Azure Blob", "Edge Database", "Segment Files"]
 slug: "object-store-wal-replication-in-unisondb"
 images: ["/images/unisondb_s3_wal_replication.svg"]
 ---
@@ -22,7 +22,7 @@ The writer is not only writing the database. It is also responsible for keeping 
 
 That coupling is fine at small scale. It becomes painful when replicas are slow, offline, far away, or too many.
 
-<img src="/images/unisondb_s3_wal_replication.svg" alt="Diagram of UnisonDB object-store WAL replication with one leader publishing to object storage and multiple replicas polling independently" />
+<img src="/images/unisondb_s3_wal_replication.svg" alt="Diagram of UnisonDB object-store WAL replication with one primary publishing to object storage and multiple replicas polling independently" />
 
 ## The Writer Should Not Be the Replay Server
 
@@ -86,7 +86,7 @@ This creates the same kind of danger as partial writes inside a database.
 
 If the writer uploads half a range and then dies, should the replica read it?
 
-If two leaders write after a leadership change, which range is authoritative?
+If the writer restarts and publishes again, which range is authoritative?
 
 If a replica sees a new object before the writer has finished publishing metadata, is that object safe to apply?
 
@@ -214,16 +214,6 @@ The same idea helps on writer restart.
 
 The writer reads the catalog to know the last LSN already published to object storage. It does not have to guess from local process state.
 
-## What Happens in Raft Mode
-
-In Raft mode, only the current leader publishes object-store WAL history.
-
-If the node loses leadership, publishing stops.
-
-When a new leader starts publishing, it reads the catalog and resumes from the last committed object-store LSN.
-
-That matters because leadership changes should not create duplicate or missing published ranges. The catalog is the shared progress record.
-
 ## Run It Locally With MinIO
 
 There is a local example in the UnisonDB repo:
@@ -241,18 +231,6 @@ Write more keys:
 ```bash
 ./cmd/examples/blobstore-minio/write-10-kv.sh
 ```
-
-There is also a Raft-aware example:
-
-```bash
-./cmd/examples/blobstore-minio/run-live-raft.sh
-```
-
-That example shows the intended leadership behavior:
-
-- publish only while leader,
-- stop when leadership is lost,
-- resume from committed object-store metadata when leadership changes.
 
 ## Conclusion
 

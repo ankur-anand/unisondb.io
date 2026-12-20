@@ -35,12 +35,14 @@ keywords: [
 
 UnisonDB is an open-source database designed specifically for [**Edge AI**](https://www.ibm.com/think/topics/edge-ai) and [**Edge Computing**](https://en.wikipedia.org/wiki/Edge_computing).  
 
-It is a **reactive**, [**log-native**](https://www.unisondb.io/docs/architecture/) and [**multi-model database**](https://en.wikipedia.org/wiki/Multi-model_database) built for real-time and edge-scale applications. UnisonDB combines a [**B+Tree storage engine**](https://en.wikipedia.org/wiki/B%2B_tree) with WAL-based ([**Write-Ahead Logging**](https://en.wikipedia.org/wiki/Write-ahead_logging)) replication over **gRPC** or **object-store backed replication**, enabling fan-out replication across many readers while preserving strong consistency and durability.
+It is a **reactive**, [**log-native**](https://www.unisondb.io/docs/architecture/) and [**multi-model database**](https://en.wikipedia.org/wiki/Multi-model_database) built for real-time and edge-scale applications. UnisonDB combines a [**B+Tree storage engine**](https://en.wikipedia.org/wiki/B%2B_tree) with WAL-based ([**Write-Ahead Logging**](https://en.wikipedia.org/wiki/Write-ahead_logging)) replication over **gRPC** or **object-store backed replication**, enabling fan-out replication across many readers. Replicas only ever receive writes that are already on disk on the primary.
 
 
 ## Replication Model
 
-Writes are committed by a [Raft](https://raft.github.io/) quorum on the write servers (if enabled); read-only edge replicas and relayers can consume WAL through either a live **gRPC** stream or **object-store backed replication**.
+Each namespace has a single write server (the primary). Read-only edge replicas and relays consume its WAL through either a live **gRPC** stream or **object-store backed replication**.
+
+Replication ships only WAL records that are already synced to disk on the primary, so a crash of the primary never leaves a replica holding a write the primary lost. Replicas are eventually consistent and typically trail the primary by one WAL sync.
 
 Blob-backed replication changes the fan-out model:
 
@@ -54,7 +56,7 @@ See [`cmd/examples/blobstore-minio`](https://github.com/ankur-anand/unisondb/tre
 
 UnisonDB brings together high-performance storage, real-time replication, and edge-native design to power AI and Edge Computing workloads.  
 
-- **High Availability Writes**: [Raft](https://raft.github.io/) consensus on write servers (quorum acks).
+- **Crash-Safe Replication** – Replicas and object-store archives only receive WAL records already synced to disk on the primary, so a primary crash can never leave a replica ahead of it.
 - **Streaming Replication** – WAL replication over **gRPC** or **object-store backed replication**, depending on how you want to ship WAL to replicas.  
 - **Blob Fan-Out** – Publish WAL once into object storage and let any number of readers poll directly from S3, MinIO, GCS, or Azure-backed replication stores.  
 - **Multi-Model Storage** – Supports [Key-Value](https://en.wikipedia.org/wiki/Key%E2%80%93value_database), [Wide-Column](https://en.wikipedia.org/wiki/Wide-column_store), and [Large Object (LOB)](https://en.wikipedia.org/wiki/Binary_large_object) data models — allowing flexible schema design for AI agents and edge systems.  
@@ -134,7 +136,7 @@ Each edge node stays synchronized with the latest AI configurations and threshol
 
 Use UnisonDB as a reactive state store that behaves like both a database and a message bus. Services can subscribe to change streams to react instantly to updates without an external queue.
 
-#### Globaly Synced Cached
+#### Globally Synced Cache
 
 Deploy UnisonDB near your application servers as a fast, persistent local cache. Unlike Redis or Memcached, UnisonDB provides WAL-backed durability and asynchronous replication, ensuring that cached state can survive restarts and sync globally.
 
@@ -159,10 +161,11 @@ Perform in-situ aggregation, filtering, and anomaly detection close to where dat
 git clone https://github.com/ankur-anand/unisondb
 cd unisondb
 
-# Build
-go build -o unisondb ./cmd/unisondb
+# Build (CGO is required for LMDB)
+CGO_ENABLED=1 go build -o unisondb ./cmd/unisondb
 
 # Run in server mode (primary)
+# See the Getting Started guide for a config.toml
 ./unisondb server --config config.toml
 
 # Use the HTTP API

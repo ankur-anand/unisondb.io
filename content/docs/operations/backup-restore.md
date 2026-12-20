@@ -68,7 +68,7 @@ POST /api/v1/{namespace}/wal/backup
 
 **Example:**
 ```bash
-curl -X POST http://localhost:8080/api/v1/users/wal/backup \
+curl -X POST http://localhost:4000/api/v1/users/wal/backup \
   -H "Content-Type: application/json" \
   -d '{
     "afterSegmentId": 100,
@@ -110,7 +110,7 @@ POST /api/v1/{namespace}/btree/backup
 
 **Example:**
 ```bash
-curl -X POST http://localhost:8080/api/v1/users/btree/backup \
+curl -X POST http://localhost:4000/api/v1/users/btree/backup \
   -H "Content-Type: application/json" \
   -d '{
     "path": "snapshots/users-'$(date +%Y%m%d)'.snapshot"
@@ -128,7 +128,7 @@ Simple strategy for small databases or infrequent backups.
 **Workflow:**
 ```bash
 # Daily full snapshot
-curl -X POST http://localhost:8080/api/v1/users/btree/backup \
+curl -X POST http://localhost:4000/api/v1/users/btree/backup \
   -H "Content-Type: application/json" \
   -d '{"path": "daily/snapshot-'$(date +%Y%m%d)'.db"}'
 ```
@@ -142,7 +142,7 @@ curl -X POST http://localhost:8080/api/v1/users/btree/backup \
 **Daily baseline:**
 ```bash
 # Full B-Tree snapshot
-curl -X POST http://localhost:8080/api/v1/users/btree/backup \
+curl -X POST http://localhost:4000/api/v1/users/btree/backup \
   -d '{"path": "weekly/snapshot-'$(date +%Y%m%d)'.db"}'
 ```
 
@@ -151,7 +151,7 @@ curl -X POST http://localhost:8080/api/v1/users/btree/backup \
 # Every hour: Copy new WAL segments
 LAST_SEGMENT=$(cat /var/backups/last_wal_id.txt || echo 0)
 
-curl -X POST http://localhost:8080/api/v1/users/wal/backup \
+curl -X POST http://localhost:4000/api/v1/users/wal/backup \
   -d "{\"afterSegmentId\": $LAST_SEGMENT, \"backupDir\": \"wal/$(date +%Y%m%d-%H)\"}" \
   | jq -r '.backups[-1].segmentId' > /var/backups/last_wal_id.txt
 ```
@@ -175,7 +175,7 @@ STATE_FILE="/var/lib/unison/wal-archive-state.json"
 LAST_SEGMENT=$(jq -r '.lastSegmentId // 0' "$STATE_FILE" 2>/dev/null || echo 0)
 
 # Backup new segments
-RESPONSE=$(curl -s -X POST http://localhost:8080/api/v1/$NAMESPACE/wal/backup \
+RESPONSE=$(curl -s -X POST http://localhost:4000/api/v1/$NAMESPACE/wal/backup \
   -H "Content-Type: application/json" \
   -d "{\"afterSegmentId\": $LAST_SEGMENT, \"backupDir\": \"wal/archive\"}")
 
@@ -244,7 +244,7 @@ DATE=$(date +%Y%m%d-%H%M)
 # 1. B-Tree snapshot (daily at midnight)
 if [ "$(date +%H%M)" = "0000" ]; then
   echo "Creating B-Tree snapshot..."
-  curl -X POST http://localhost:8080/api/v1/$NAMESPACE/btree/backup \
+  curl -X POST http://localhost:4000/api/v1/$NAMESPACE/btree/backup \
     -H "Content-Type: application/json" \
     -d "{\"path\": \"snapshots/btree-$DATE.db\"}"
 
@@ -261,7 +261,7 @@ echo "Backing up WAL segments..."
 STATE_FILE="/var/lib/unison/wal-state-$NAMESPACE.json"
 LAST_SEGMENT=$(jq -r '.lastSegmentId // 0' "$STATE_FILE" 2>/dev/null || echo 0)
 
-RESPONSE=$(curl -s -X POST http://localhost:8080/api/v1/$NAMESPACE/wal/backup \
+RESPONSE=$(curl -s -X POST http://localhost:4000/api/v1/$NAMESPACE/wal/backup \
   -H "Content-Type: application/json" \
   -d "{\"afterSegmentId\": $LAST_SEGMENT, \"backupDir\": \"wal/$DATE\"}")
 
@@ -304,7 +304,7 @@ S3_BUCKET="s3://company-backups/unison/$NAMESPACE"
 DATE=$(date +%Y%m%d)
 
 # 1. Create B-Tree snapshot
-curl -X POST http://localhost:8080/api/v1/$NAMESPACE/btree/backup \
+curl -X POST http://localhost:4000/api/v1/$NAMESPACE/btree/backup \
   -d "{\"path\": \"snapshots/btree-$DATE.db\"}"
 
 # 2. Compress and encrypt
@@ -356,7 +356,7 @@ cp /tmp/restore.db "$DATA_DIR/db/data.mdb"
 sudo systemctl start unisondb
 
 # 6. Verify
-curl http://localhost:8080/api/v1/users/kv/test-key
+curl http://localhost:4000/api/v1/users/kv/test-key
 ```
 
 ---
@@ -449,7 +449,7 @@ chown unison:unison /var/unison/data/backups
 **3. Audit logging:**
 ```bash
 # Log all backup API calls
-curl -X POST http://localhost:8080/api/v1/users/wal/backup \
+curl -X POST http://localhost:4000/api/v1/users/wal/backup \
   -d '{"backupDir": "wal/archive"}' \
   | tee -a /var/log/unison-backups.log
 ```
@@ -472,12 +472,14 @@ aws s3 cp s3://backups/unison/$NAMESPACE/snapshots/latest.db.zst "$TEST_DIR/"
 zstd -d "$TEST_DIR/latest.db.zst" -o "$TEST_DIR/db/data.mdb"
 
 # 3. Start UnisonDB in test mode
-unisondb --data-dir "$TEST_DIR" --http-addr localhost:9999 &
+# test-restore.toml: a copy of your server config with
+#   http_port = 9999 and storage_config.base_dir = "$TEST_DIR"
+unisondb server --config test-restore.toml &
 PID=$!
 
 # 4. Verify data integrity
 sleep 5
-curl http://localhost:9999/health
+curl http://localhost:9999/healthz
 curl http://localhost:9999/api/v1/$NAMESPACE/kv/test-key
 
 # 5. Cleanup
@@ -493,13 +495,13 @@ echo "Restore test completed successfully"
 
 ```bash
 # Backup success rate
-curl http://localhost:8080/metrics | grep backup_success_total
+curl http://localhost:4000/metrics | grep backup_success_total
 
 # Last backup timestamp
-curl http://localhost:8080/metrics | grep backup_last_timestamp_seconds
+curl http://localhost:4000/metrics | grep backup_last_timestamp_seconds
 
 # Backup size
-curl http://localhost:8080/metrics | grep backup_bytes_total
+curl http://localhost:4000/metrics | grep backup_bytes_total
 ```
 
 **Alert on:**

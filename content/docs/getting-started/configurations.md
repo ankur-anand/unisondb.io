@@ -29,7 +29,7 @@ UnisonDB uses [TOML](https://en.wikipedia.org/wiki/TOML) for configuration. This
 
 ## Server Mode
 
-Server mode runs UnisonDB as a primary instance that accepts writes and serves reads. Raft consensus is supported only in server mode. Here's a complete example:
+Server mode runs UnisonDB as a primary instance that accepts writes and serves reads. Each namespace has a single primary. Here's a complete example:
 
 ```toml
 ## Port of the http server
@@ -70,16 +70,6 @@ interval = "5m"
 max_age = "1h"
 min_segments = 5
 max_segments = 10
-
-## Raft configuration (write servers only)
-[raft_config]
-enabled = true
-node_id = "server-1"
-bind_addr = "127.0.0.1:7000"
-bootstrap = true
-# serf_bind_addr = "127.0.0.1"
-# serf_bind_port = 7946
-# serf_peers = ["127.0.0.1:7946"]
 
 ## Optional: publish WAL to object storage per namespace
 [blob_store_streaming]
@@ -137,7 +127,7 @@ enable_read_ops = false
 
 ## Replica Mode
 
-Replica mode runs UnisonDB as a replica that streams changes from one or more upstream servers. This provides read scalability and data locality.
+Replica mode runs UnisonDB as a replica that streams changes from one or more upstream servers. This provides read scalability and data locality. Relay mode (`unisondb relay`) takes the same configuration and also serves downstream replicas over gRPC; plain replica mode runs no gRPC server, so its `[grpc_config]` is only used in relay mode.
 
 ```toml
 ## Port of the http server
@@ -268,125 +258,6 @@ allow_insecure = false
 - **Default**: `false`
 - **Description**: Allow insecure connections without TLS
 - **Warning**: ONLY use in development! Always enable TLS in production
-
----
-
-### Raft Configuration
-
-Raft configuration is only supported in **server mode** (write-enabled nodes).  
-Replica/relay modes are read-only and will error if Raft is enabled.
-
-```toml
-[raft_config]
-enabled = true
-node_id = "server-1"
-bind_addr = "127.0.0.1:7000"
-bootstrap = false
-
-## Optional: static peers (mutually exclusive with serf_* settings)
-[[raft_config.peers]]
-id = "server-2"
-address = "127.0.0.1:7001"
-
-## Timeouts
-heartbeat_timeout = "1s"
-election_timeout = "1s"
-commit_timeout = "50ms"
-apply_timeout = "10s"
-
-## Snapshot settings
-snapshot_interval = "30s"
-snapshot_threshold = 16384
-snapshot_retain = 2
-
-## Serf membership settings (auto-discovery)
-serf_bind_addr = "127.0.0.1"
-serf_bind_port = 7946
-serf_peers = ["127.0.0.1:7946"]
-serf_secret_key = ""
-```
-
-#### `enabled`
-- **Type**: Boolean
-- **Default**: `false`
-- **Description**: Enable Raft consensus for writes
-
-#### `node_id`
-- **Type**: String
-- **Default**: `""`
-- **Description**: Unique Raft server ID for this node
-- **Required**: Yes when Raft is enabled
-
-#### `bind_addr`
-- **Type**: String
-- **Default**: `""`
-- **Description**: Raft transport bind address (host:port)
-- **Required**: Yes when Raft is enabled
-
-#### `bootstrap`
-- **Type**: Boolean
-- **Default**: `false`
-- **Description**: Bootstrap a new cluster (use only on first node)
-
-#### `peers`
-- **Type**: Array of tables
-- **Description**: Static peer list for initial cluster join
-- **Note**: Mutually exclusive with `serf_bind_addr`/`serf_bind_port`
-
-#### `heartbeat_timeout`
-- **Type**: String (duration)
-- **Default**: `"1s"`
-- **Description**: Leader heartbeat interval
-
-#### `election_timeout`
-- **Type**: String (duration)
-- **Default**: `"1s"`
-- **Description**: Election timeout before a node starts campaigning
-
-#### `commit_timeout`
-- **Type**: String (duration)
-- **Default**: `"50ms"`
-- **Description**: Maximum time between commit attempts
-
-#### `apply_timeout`
-- **Type**: String (duration)
-- **Default**: `"10s"`
-- **Description**: Timeout for applying a write to the Raft log
-
-#### `snapshot_interval`
-- **Type**: String (duration)
-- **Default**: `"30s"`
-- **Description**: Minimum interval between snapshots
-
-#### `snapshot_threshold`
-- **Type**: Integer
-- **Default**: `16384`
-- **Description**: Number of new log entries since last snapshot before snapshotting
-
-#### `snapshot_retain`
-- **Type**: Integer
-- **Default**: `2`
-- **Description**: Number of snapshots to retain on disk
-
-#### `serf_bind_addr`
-- **Type**: String
-- **Default**: `""`
-- **Description**: Serf bind address for Raft membership discovery
-
-#### `serf_bind_port`
-- **Type**: Integer
-- **Default**: `0`
-- **Description**: Serf bind port for Raft membership discovery
-
-#### `serf_peers`
-- **Type**: Array of Strings
-- **Default**: `[]`
-- **Description**: Initial Serf peers to join
-
-#### `serf_secret_key`
-- **Type**: String
-- **Default**: `""`
-- **Description**: Base64-encoded Serf encryption key (optional)
 
 ---
 
@@ -795,7 +666,7 @@ enable_read_ops = false
 - **Default**: `50`
 - **Description**: Number of concurrent workers per namespace
 
-#### `local_replica_count`
+#### `local_relayer_count`
 - **Type**: Integer
 - **Default**: `1000`
 - **Description**: Number of local replica goroutines to simulate

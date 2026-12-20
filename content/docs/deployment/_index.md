@@ -21,13 +21,19 @@ Replicate, stream, and sync data effortlessly across edge and cloud environments
 
 ## Overview
 
-UnisonDB uses a **dual-mode architecture** — **Server** for writes and **Replica** for reads — allowing flexible, distributed deployments.  
+UnisonDB runs as one binary with three modes, chosen by subcommand:
+
+- **`unisondb server`** – The primary for its namespaces. Accepts writes, serves reads, and streams its WAL to downstream nodes over gRPC.
+- **`unisondb relay`** – Read-only. Replicates from an upstream and also serves downstream nodes over gRPC, for multi-hop trees.
+- **`unisondb replica`** – Read-only leaf. Replicates from an upstream and serves local reads; it runs no gRPC server.
 
 ### Core Components
-- **Server Mode** – Primary node responsible for writes and WAL-based streaming
-- **Replica Mode** – Read-only node replicating from one or more upstreams
-- **Watch API** – Real-time notifications for local apps or edge devices
-- **gRPC Replication** – Durable WAL streaming protocol for replication and recovery
+- **HTTP API** (`http_port`, default `4000`) – Reads and writes; health at `/healthz` and `/readyz`, metrics at `/metrics`
+- **gRPC replication** (`[grpc_config]`, default port `4001`) – WAL streaming to relays and replicas. Only records already synced to disk on the primary are shipped
+- **Watch API** (`[notifier_config.<namespace>]`) – ZeroMQ change notifications for local apps. Binds to `localhost` only and needs a build with `-tags zeromq`
+- **Object-store replication** (`[blob_store_streaming]`) – Optionally publish the WAL to S3, GCS or Azure Blob for replicas to poll
+
+Every node lists the namespaces it holds in `[storage_config] namespaces`, and a replica's `segment_size` must match its upstream's.
 
 ---
 
@@ -40,8 +46,8 @@ Simplest deployment for development, testing, or small standalone applications.
 │   UnisonDB Server        │
 │  (Server Mode)           │
 │                          │
-│   • HTTP API :8080       │
-│   • gRPC API :9090       │
+│   • HTTP API :4000       │
+│   • gRPC API :4001       │
 │   • Watch API :5555      │
 │                          │
 │   Capabilities:          │
@@ -56,41 +62,47 @@ Simplest deployment for development, testing, or small standalone applications.
 
 **Server config** (`server.toml`):
 ```toml
-[server]
-mode = "server"
-data_dir = "./data"
-http_addr = "0.0.0.0:8080"
-grpc_addr = "0.0.0.0:9090"
+http_port = 4000
 
-[wal]
+[grpc_config]
+port = 4001
+allow_insecure = true   # development only; use TLS certificates in production
+
+[storage_config]
+base_dir = "./data"
+namespaces = ["default"]
 segment_size = "16MB"
-fsync_enabled = true
+wal_fsync_interval = "1s"
 
-[watch]
-enabled = true
-transport = "zeromq"
-bind_addr = "tcp://*:5555"
-buffer_size = 10000
+# Watch API for local apps (requires a build with -tags zeromq)
+[notifier_config.default]
+bind_port = 5555
+high_water_mark = 10000
+```
+
+```bash
+./unisondb server --config server.toml
 ```
 
 ### Monitoring
 
 ```bash
-# Check server health
-curl http://localhost:8080/health
+# Liveness and readiness
+curl http://localhost:4000/healthz
+curl http://localhost:4000/readyz
 
-# View server stats
-curl http://localhost:8080/stats
+# Per-namespace statistics
+curl http://localhost:4000/api/v1/default/stats
 
-# Monitor watch subscribers
-curl http://localhost:8080/stats/watch
+# Prometheus metrics
+curl http://localhost:4000/metrics
 ```
 
 ---
 
 ## 2. Server + Read Replicas
 
-Replicator handles writes, replicas provide read scalability and geographic distribution.
+The primary handles writes; replicas provide read scalability and geographic distribution.
 
 ```
        ┌─────────────────────┐
@@ -115,45 +127,51 @@ Replicator handles writes, replicas provide read scalability and geographic dist
 
 **Primary server** (`primary.toml`):
 ```toml
-[server]
-mode = "server"
-data_dir = "/data/unisondb"
-http_addr = "0.0.0.0:8080"
-grpc_addr = "0.0.0.0:9090"
+http_port = 4000
 
-[replication]
-enabled = true
-tls_cert = "/etc/unisondb/tls/server.crt"
-tls_key = "/etc/unisondb/tls/server.key"
-tls_ca = "/etc/unisondb/tls/ca.crt"
+[grpc_config]
+port = 4001
+cert_path = "/etc/unisondb/tls/server.crt"
+key_path = "/etc/unisondb/tls/server.key"
+ca_path = "/etc/unisondb/tls/ca.crt"
 
-[watch]
-enabled = true
-bind_addr = "tcp://*:5555"
-buffer_size = 10000
+[storage_config]
+base_dir = "/data/unisondb"
+namespaces = ["default"]
+segment_size = "16MB"
+
+[notifier_config.default]
+bind_port = 5555
+high_water_mark = 10000
 ```
 
 **Replica** (`replica-us-west.toml`):
 ```toml
-[server]
-mode = "replica"
-data_dir = "/data/unisondb"
-http_addr = "0.0.0.0:8080"
+http_port = 4000
 
-[replica]
-upstreams = [
-  "primary.us-east.example.com:9090"
-]
-tls_cert = "/etc/unisondb/tls/client.crt"
-tls_key = "/etc/unisondb/tls/client.key"
-tls_ca = "/etc/unisondb/tls/ca.crt"
+[storage_config]
+base_dir = "/data/unisondb"
+namespaces = ["default"]
+segment_size = "16MB"   # must match the upstream
 
-# Replica can also publish local watch events
-[watch]
-enabled = true
-bind_addr = "tcp://*:5555"
-buffer_size = 10000
+[relayer_config.primary]
+namespaces = ["default"]
+upstream_address = "primary.us-east.example.com:4001"
+cert_path = "/etc/unisondb/tls/client.crt"
+key_path = "/etc/unisondb/tls/client.key"
+ca_path = "/etc/unisondb/tls/ca.crt"
+
+# Replicas can also publish local watch events
+[notifier_config.default]
+bind_port = 5555
+high_water_mark = 10000
 ```
+
+```bash
+./unisondb server --config primary.toml           # US-East
+./unisondb replica --config replica-us-west.toml  # each replica
+```
+
 ---
 
 ## 3. Hub-and-Spoke (Edge Computing)
@@ -186,44 +204,49 @@ Central hub replicates to many edge nodes, each serving local applications.
 
 **Hub (central server)**:
 ```toml
-[server]
-mode = "server"
-data_dir = "/data/unisondb"
-http_addr = "0.0.0.0:8080"
-grpc_addr = "0.0.0.0:9090"
+http_port = 4000
 
-[namespaces]
+[grpc_config]
+port = 4001
+cert_path = "/etc/unisondb/tls/server.crt"
+key_path = "/etc/unisondb/tls/server.key"
+ca_path = "/etc/unisondb/tls/ca.crt"
+
+[storage_config]
+base_dir = "/data/unisondb"
 # Different namespaces for different data types
-inventory = { wal_segment_size = "16MB" }
-orders = { wal_segment_size = "8MB" }
-analytics = { wal_segment_size = "32MB" }
-
-[replication]
-enabled = true
-tls_enabled = true
-max_connections = 1000  # Support many edge nodes
+namespaces = ["inventory", "orders", "analytics"]
+segment_size = "16MB"
 ```
 
 **Edge replica** (`edge-store-001.toml`):
 ```toml
-[server]
-mode = "replica"
-data_dir = "/data/unisondb"
-http_addr = "127.0.0.1:8080"  # Local only
+listen_ip = "127.0.0.1"   # HTTP API for local apps only
+http_port = 4000
 
-[replica]
-upstreams = ["hub.central.example.com:9090"]
-tls_enabled = true
-reconnect_interval = "5s"
-buffer_size = "100MB"  # Handle disconnections
+[storage_config]
+base_dir = "/data/unisondb"
+namespaces = ["inventory", "orders"]   # only the namespaces this store needs
+segment_size = "16MB"                  # must match the hub
 
-# Replica nodes publish local watch events
-[watch]
-enabled = true
-namespaces = ["inventory", "orders"]  # Only needed namespaces
-bind_addr = "tcp://127.0.0.1:5555"    # Local IPC only
-buffer_size = 5000
+[relayer_config.hub]
+namespaces = ["inventory", "orders"]
+upstream_address = "hub.central.example.com:4001"
+cert_path = "/etc/unisondb/tls/client.crt"
+key_path = "/etc/unisondb/tls/client.key"
+ca_path = "/etc/unisondb/tls/ca.crt"
+
+# Local watch events, one port per namespace
+[notifier_config.inventory]
+bind_port = 5555
+high_water_mark = 5000
+
+[notifier_config.orders]
+bind_port = 5556
+high_water_mark = 5000
 ```
+
+A replica that loses its connection resumes from its last applied LSN when it reconnects.
 
 ---
 
@@ -261,48 +284,52 @@ Hierarchical replication for deep edge deployments or bandwidth-constrained netw
 
 ### Configuration
 
-**Tier 1 (Regional replica)**:
-```toml
-[server]
-mode = "replica"
-data_dir = "/data/unisondb"
-grpc_addr = "0.0.0.0:9090"  # Accept downstream connections
+Middle tiers run `unisondb relay`: they replicate from upstream and serve downstream nodes over gRPC. Leaf nodes run `unisondb replica`.
 
-[replica]
-upstreams = ["primary.cloud.example.com:9090"]
-# This replica can also relay to downstream
-enable_relay = true
-tls_enabled = true
+**Tier 1 (regional relay)** – `./unisondb relay --config tier1.toml`:
+```toml
+http_port = 4000
+
+[grpc_config]   # serves Tier 2
+port = 4001
+cert_path = "/etc/unisondb/tls/server.crt"
+key_path = "/etc/unisondb/tls/server.key"
+ca_path = "/etc/unisondb/tls/ca.crt"
+
+[storage_config]
+base_dir = "/data/unisondb"
+namespaces = ["default"]
+segment_size = "16MB"
+
+[relayer_config.primary]
+namespaces = ["default"]
+upstream_address = "primary.cloud.example.com:4001"
+cert_path = "/etc/unisondb/tls/client.crt"
+key_path = "/etc/unisondb/tls/client.key"
+ca_path = "/etc/unisondb/tls/ca.crt"
 ```
 
-**Tier 2 (Edge cluster replica)**:
+**Tier 2 (edge cluster relay)** – `./unisondb relay --config tier2.toml`: the same as Tier 1, with `upstream_address = "tier1-regional.example.com:4001"`.
+
+**Tier 3 (leaf replica)** – `./unisondb replica --config tier3.toml`:
 ```toml
-[server]
-mode = "replica"
-data_dir = "/data/unisondb"
-grpc_addr = "0.0.0.0:9090"
+listen_ip = "127.0.0.1"
+http_port = 4000
 
-[replica]
-upstreams = ["tier1-regional.example.com:9090"]
-enable_relay = true  # Forward to Tier 3
-tls_enabled = true
-```
+[storage_config]
+base_dir = "/data/unisondb"
+namespaces = ["default"]
+segment_size = "16MB"
 
-**Tier 3 (Leaf replica)**:
-```toml
-[server]
-mode = "replica"
-data_dir = "/data/unisondb"
-http_addr = "127.0.0.1:8080"
+[relayer_config.tier2]
+namespaces = ["default"]
+upstream_address = "tier2-west.example.com:4001"
+cert_path = "/etc/unisondb/tls/client.crt"
+key_path = "/etc/unisondb/tls/client.key"
+ca_path = "/etc/unisondb/tls/ca.crt"
 
-[replica]
-upstreams = ["tier2-west.example.com:9090"]
-enable_relay = false  # Leaf node, no forwarding
-tls_enabled = true
-
-[watch]
-enabled = true
-bind_addr = "tcp://127.0.0.1:5555"
+[notifier_config.default]
+bind_port = 5555
 ```
 
 ---
@@ -323,7 +350,7 @@ Combines durable replication with local event-driven applications.
 │     ┌───────┴────────┐            │
 │     ↓                ↓            │
 │  [gRPC]          [Watch API]      │
-│  :9090           :5555            │
+│  :4001           :5555            │
 └────┬──────────────────┬───────────┘
      │                  │
      │                  └──────┐
@@ -342,41 +369,39 @@ Combines durable replication with local event-driven applications.
 
 **Primary with both channels**:
 ```toml
-[server]
-mode = "server"
-data_dir = "/data/unisondb"
-http_addr = "0.0.0.0:8080"
-grpc_addr = "0.0.0.0:9090"
+http_port = 4000
 
-# gRPC replication for remote relayers
-[replication]
-enabled = true
-tls_enabled = true
+# gRPC replication for remote relays and replicas
+[grpc_config]
+port = 4001
+cert_path = "/etc/unisondb/tls/server.crt"
+key_path = "/etc/unisondb/tls/server.key"
+ca_path = "/etc/unisondb/tls/ca.crt"
 
-# Watch API for local applications
-[watch]
-enabled = true
-transport = "zeromq"
+[storage_config]
+base_dir = "/data/unisondb"
 namespaces = ["users", "sessions", "metrics"]
+segment_size = "16MB"
 
-# Per-namespace watch configuration
-[watch.users]
-bind_addr = "tcp://*:5555"
-buffer_size = 10000
+# Watch API for local applications, one port per namespace
+[notifier_config.users]
+bind_port = 5555
+high_water_mark = 10000
 
-[watch.sessions]
-bind_addr = "tcp://*:5556"
-buffer_size = 20000  # High-frequency updates
+[notifier_config.sessions]
+bind_port = 5556
+high_water_mark = 20000  # high-frequency updates
 
-[watch.metrics]
-bind_addr = "tcp://*:5557"
-buffer_size = 50000
+[notifier_config.metrics]
+bind_port = 5557
+high_water_mark = 50000
 ```
 
 ---
 
 **Watch API security:**
-- Bind to `127.0.0.1` for local-only access
+- The Watch API always binds to `localhost`, so only processes on the same host can subscribe.
+- It is best-effort: events can be dropped if a subscriber falls behind. Use gRPC replication when every change must be delivered.
 
 ---
 

@@ -58,7 +58,7 @@ This guide will walk you through installing UnisonDB, configuring it, and runnin
 ### System Requirements
 
 - **Operating System**: Linux or macOS
-- **Go**: Version 1.24 or higher
+- **Go**: Version 1.25.2 or higher
 
 ## Installation
 
@@ -245,7 +245,7 @@ error = 100.0
 
 **Check HTTP health endpoint**:
 ```bash
-curl http://localhost:4000/health
+curl http://localhost:4000/healthz
 ```
 
 ### Development Mode (Insecure)
@@ -285,7 +285,7 @@ Create a `replica.toml` configuration file:
 http_port = 5000
 listen_ip = "0.0.0.0"
 
-## gRPC config (can accept downstream replicas)
+## gRPC config (used only in relay mode, to serve downstream replicas)
 [grpc_config]
 listen_ip = "0.0.0.0"
 port = 5001
@@ -394,20 +394,20 @@ log_level = "debug"
 **Key-Value Write** (via HTTP):
 ```bash
 # Put a key-value pair
-curl -X POST http://localhost:4000/api/v1/namespaces/default/kv \
+curl -X PUT http://localhost:4000/api/v1/default/kv/user:123 \
   -H "Content-Type: application/json" \
   -d '{
-    "key": "user:123",
     "value": "eyJuYW1lIjoiQWxpY2UiLCJlbWFpbCI6ImFsaWNlQGV4YW1wbGUuY29tIn0="
   }'
 ```
 
 **Batch Write**:
 ```bash
-curl -X POST http://localhost:4000/api/v1/namespaces/default/kv/batch \
+curl -X POST http://localhost:4000/api/v1/default/kv/batch \
   -H "Content-Type: application/json" \
   -d '{
-    "operations": [
+    "operation": "put",
+    "items": [
       {"key": "user:1", "value": "..."},
       {"key": "user:2", "value": "..."},
       {"key": "user:3", "value": "..."}
@@ -419,19 +419,19 @@ curl -X POST http://localhost:4000/api/v1/namespaces/default/kv/batch \
 
 **Read from Server**:
 ```bash
-curl http://localhost:4000/api/v1/namespaces/default/kv/user:123
+curl http://localhost:4000/api/v1/default/kv/user:123
 ```
 
 **Read from Replica** (same API):
 ```bash
-curl http://localhost:5000/api/v1/namespaces/default/kv/user:123
+curl http://localhost:5000/api/v1/default/kv/user:123
 ```
 
 ### Subscribing to Changes (ZeroMQ)
 
 * Build UnisonDB with ZeroMQ Lib
 
-This needs Zero MQ Installed Make Sure You've have it Installed.
+This build needs ZeroMQ installed.
 [Install ZeroMQ dependency ](https://zeromq.org/download/)
 
 ```bash 
@@ -439,7 +439,7 @@ This needs Zero MQ Installed Make Sure You've have it Installed.
 git clone https://github.com/ankur-anand/unisondb.git
 cd unisondb
 
-# Build the binary (CGO required for RocksDB)
+# Build the binary (CGO required for LMDB and ZeroMQ)
 CGO_ENABLED=1 go build -tags zeromq ./cmd/unisondb
 ```
 

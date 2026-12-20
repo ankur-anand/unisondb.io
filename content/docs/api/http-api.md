@@ -406,12 +406,12 @@ Download a large binary object.
 
 **Request**:
 ```bash
-GET /api/v1/{namespace}/lob?key={key}
+GET /api/v1/{namespace}/lob/{key}
 ```
 
 **Example**:
 ```bash
-curl "http://localhost:4000/api/v1/default/lob?key=file:doc.pdf" \
+curl "http://localhost:4000/api/v1/default/lob/file:doc.pdf" \
   --output document.pdf
 ```
 
