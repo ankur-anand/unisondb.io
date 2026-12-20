@@ -91,7 +91,7 @@
 
   <rect class="pill" x="994" y="384" width="182" height="48" fill="#FFFFFF" stroke="#BFEFDC"/>
   <text class="label" x="1016" y="413">Replica N</text>
-  <text class="mono" x="1112" y="413">12000</text>
+  <text class="mono" x="1112" y="413">6500</text>
 
   <!-- Publish arrows and labels -->
   <rect class="tag" x="365" y="232" width="94" height="26" fill="#F8FAFC" stroke="#D8E4EE"/>
